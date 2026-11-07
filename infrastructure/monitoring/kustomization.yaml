@@ -1,0 +1,9 @@
+# status: needs-rewrite (Claude draft, 2026-11-07). Put comments in your own words before pushing.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - grafana-admin.sops.yaml
+  - kube-prometheus-stack.yaml
+  - netpol.yaml
+  - route.yaml

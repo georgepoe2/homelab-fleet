@@ -1,0 +1,140 @@
+# status: needs-rewrite (Claude draft, 2026-11-07). Put comments in your own words before pushing.
+# Stage 1 of the monitoring plan: Prometheus, Alertmanager, Grafana,
+# node-exporter on every node, kube-state-metrics.
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: prometheus-community
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: https://prometheus-community.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: kube-prometheus-stack
+  namespace: flux-system
+spec:
+  interval: 30m
+  # Big chart, many objects: give the first install room.
+  timeout: 10m
+  targetNamespace: monitoring
+  releaseName: kube-prometheus-stack
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      # Released 2026-10-24 (checked on Artifact Hub 2026-11-07).
+      version: "92.13.1"
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+        namespace: flux-system
+  install:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  values:
+    # --- RKE2 specifics -------------------------------------------------
+    # No kube-proxy: Cilium replaces it.
+    kubeProxy:
+      enabled: false
+    # RKE2 binds the controller-manager, scheduler and etcd metrics to
+    # localhost on the control planes, so Prometheus can't reach them yet.
+    # Off for now, with their alert rules, so they don't raise
+    # permanent "target down" alerts. Revisit in a later stage.
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeEtcd:
+      enabled: false
+    defaultRules:
+      rules:
+        kubeProxy: false
+        kubeControllerManager: false
+        kubeSchedulerAlerting: false
+        kubeSchedulerRecording: false
+        etcd: false
+
+    # --- Operator -------------------------------------------------------
+    # The admission webhook only validates rule files on apply. It needs the
+    # API server to call into this namespace (a network policy exception) and
+    # a cert job. Not worth it for one owner; bad rules show up in Prometheus.
+    prometheusOperator:
+      admissionWebhooks:
+        enabled: false
+      tls:
+        enabled: false
+
+    # --- Prometheus -----------------------------------------------------
+    prometheus:
+      prometheusSpec:
+        # 30 days (George, 2026-11-05). The size cap is a backstop so a full
+        # disk drops the oldest data instead of stopping Prometheus.
+        retention: 30d
+        retentionSize: 18GB
+        # Pick up ServiceMonitors / PodMonitors / rules from any namespace,
+        # not only ones labelled for this Helm release.
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+        ruleSelectorNilUsesHelmValues: false
+        # Data on an iSCSI LUN on the NAS, so it survives a rebuild.
+        # After the first run, pin the PV here (volumeName), the same as the
+        # media apps' config LUNs.
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: iscsi-config
+              accessModes: [ReadWriteOnce]
+              resources:
+                requests:
+                  storage: 20Gi
+        resources:
+          requests: {cpu: 200m, memory: 1Gi}
+          limits: {memory: 3Gi}
+
+    # --- Alertmanager ---------------------------------------------------
+    # Running, but routes nowhere until stage 2 (Discord). No volume:
+    # it only holds silences, which are cheap to lose.
+    alertmanager:
+      alertmanagerSpec:
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+          limits: {memory: 256Mi}
+
+    # --- Grafana --------------------------------------------------------
+    grafana:
+      # Login from a SOPS-encrypted Secret, never in values.
+      admin:
+        existingSecret: grafana-admin
+        userKey: admin-user
+        passwordKey: admin-password
+      # No volume: dashboards and data sources come from Git (the chart's
+      # sidecar loads them from ConfigMaps), so a new pod is the same Grafana.
+      persistence:
+        enabled: false
+      grafana.ini:
+        server:
+          root_url: http://grafana.rookery.internal
+        analytics:
+          reporting_enabled: false
+          check_for_updates: false
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {memory: 512Mi}
+
+    kube-state-metrics:
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}
+
+    prometheus-node-exporter:
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 128Mi}

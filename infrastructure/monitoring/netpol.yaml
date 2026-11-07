@@ -1,0 +1,47 @@
+# status: needs-rewrite (Claude draft, 2026-11-07). Put comments in your own words before pushing.
+# Same pattern as demo and media-vpn: switch ingress enforcement on, allow
+# nothing, then add narrow allows. Ingress only: Prometheus has to reach out
+# to every node and namespace to scrape.
+# node-exporter uses the host network, so these policies don't apply to it.
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: monitoring
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEntities:
+        - none
+---
+# The monitoring pieces talk to each other: Grafana -> Prometheus,
+# Prometheus -> Alertmanager and kube-state-metrics.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: allow-within-namespace
+  namespace: monitoring
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEndpoints:
+        - {}
+---
+# The Gateway's Envoy (Cilium's `ingress` identity) to Grafana's web UI.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: allow-gateway-to-grafana
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP

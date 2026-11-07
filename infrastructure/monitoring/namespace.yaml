@@ -1,0 +1,13 @@
+# status: needs-rewrite (Claude draft, 2026-11-07). Put comments in your own words before pushing.
+# Monitoring gets its own namespace. node-exporter needs the host's network,
+# process list and filesystem to report on the node itself, which restricted
+# Pod Security forbids, so this namespace is privileged (like media-vpn).
+# Everything else in the cluster stays restricted.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/audit: privileged
