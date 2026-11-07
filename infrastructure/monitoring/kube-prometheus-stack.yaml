@@ -135,6 +135,11 @@ spec:
         limits: {memory: 256Mi}
 
     prometheus-node-exporter:
+      # The control planes carry RKE2's CriticalAddonsOnly=true:NoExecute
+      # taint (homelab-infra). The chart only tolerates NoSchedule, so
+      # without this node-exporter ran on the 4 workers and not the 3 CPs.
+      tolerations:
+        - operator: Exists
       resources:
         requests: {cpu: 10m, memory: 32Mi}
         limits: {memory: 128Mi}
