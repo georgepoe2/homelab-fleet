@@ -6,4 +6,5 @@ resources:
   - grafana-admin.sops.yaml
   - kube-prometheus-stack.yaml
   - netpol.yaml
+  - netpol-scrape-targets.yaml
   - route.yaml
